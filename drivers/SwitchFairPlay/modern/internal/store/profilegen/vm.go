@@ -239,7 +239,7 @@ func (v *bootstrapVM) callAddress(entry uint64, args ...uint64) (uint64, uint64,
 
 	v.writeRegister(unicorn.RegSP, bootStack+(8<<20)-4096)
 	v.writeRegister(unicorn.RegLR, bootReturn)
-	err := v.engine.StartBounded(entry, bootReturn, 30*time.Second, 20_000_000)
+	err := v.engine.StartBounded(entry, bootReturn, 120*time.Second, 20_000_000)
 
 	if v.fault != nil {
 		return 0, 0, v.fault
