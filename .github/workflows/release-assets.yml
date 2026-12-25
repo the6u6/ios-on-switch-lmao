@@ -10,14 +10,44 @@ on:
         description: Whether the run writes the caches.
         type: boolean
         default: false
+      runner:
+        description: Runner label.
+        type: string
+        default: xcode-27
+      targets:
+        description: Space-separated Bazel targets to build.
+        type: string
+        default: "//:boot //:gpu //release:assets"
+      config:
+        description: Bazel config.
+        type: string
+        default: release
     secrets:
       BUILDBUDDY_API_KEY:
         required: false
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label (macos-15 for GitHub-hosted, xcode-27 for self-hosted).
+        type: string
+        default: macos-15
+      targets:
+        description: Space-separated Bazel targets to build.
+        type: string
+        default: "//:boot //:gpu //release:assets"
+      config:
+        description: Bazel config.
+        type: string
+        default: release
+      upload:
+        description: Whether the run writes the caches.
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7.0.1
@@ -41,20 +71,44 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - run: bazel build --config=release //:boot //:gpu //release:assets
+      - name: Build
+        env:
+          TARGETS: ${{ inputs.targets || '//:boot //:gpu //release:assets' }}
+          CONFIG: ${{ inputs.config || 'release' }}
+        run: bazel build "--config=$CONFIG" $TARGETS
       - name: Name the assets for the release
+        if: contains(inputs.targets || '//:boot //:gpu //release:assets', '//release:assets')
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          CONFIG: ${{ inputs.config || 'release' }}
         run: |
           dist="$RUNNER_TEMP/dist"
           mkdir "$dist"
-          files="$(bazel cquery --config=release --output=files //release:assets)"
+          files="$(bazel cquery "--config=$CONFIG" --output=files //release:assets)"
           for f in $files; do
             cp "$f" "$dist/ios-on-switch-lmao-$VERSION-$(basename "$f")"
           done
           cd "$dist"
           shasum -a 256 -- * > SHA256SUMS
           cat SHA256SUMS
+      - name: Collect build outputs
+        if: ${{ !contains(inputs.targets || '//:boot //:gpu //release:assets', '//release:assets') }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CONFIG: ${{ inputs.config || 'release' }}
+          TARGETS: ${{ inputs.targets || '//:boot //:gpu //release:assets' }}
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          mkdir "$dist"
+          files="$(bazel cquery "--config=$CONFIG" --output=files $TARGETS)"
+          for f in $files; do
+            [ -e "$f" ] || continue
+            base="$(basename "$f")"
+            cp -R "$f" "$dist/$base"
+          done
+          cd "$dist"
+          shasum -a 256 -- * > SHA256SUMS || true
+          ls -la
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-assets
@@ -65,8 +119,9 @@ jobs:
         with:
           cache: release
   bazelisk-only:
+    if: contains(inputs.targets || '//:boot //:gpu //release:assets', '//release:assets')
     needs: build
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1

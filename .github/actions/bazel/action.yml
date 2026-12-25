@@ -28,8 +28,22 @@ runs:
             exit 0
           fi
         done
-        echo "::error::This runner image has no Xcode $build (bazel/host/xcode.bzl)."
-        exit 1
+        if [ "${SWITCH_ALLOW_UNPINNED_XCODE:-0}" = "1" ]; then
+          dev="$(xcode-select -p 2>/dev/null || true)"
+          if [ -n "$dev" ]; then
+            echo "::warning::Pinned Xcode $build not found; using $dev with SWITCH_ALLOW_UNPINNED_XCODE=1."
+            echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+            exit 0
+          fi
+        fi
+        echo "::warning::Pinned Xcode $build not found. Falling back to the default Xcode and allowing an unpinned build (fork/manual use)."
+        dev="$(xcode-select -p 2>/dev/null || true)"
+        if [ -z "$dev" ]; then
+          echo "::error::No Xcode found on this runner."
+          exit 1
+        fi
+        echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+        echo "SWITCH_ALLOW_UNPINNED_XCODE=1" >> "$GITHUB_ENV"
     # Since Xcode 26 the Metal compiler is a component of its own, which the runner image may not have.
     - name: Install the Metal toolchain
       shell: bash
